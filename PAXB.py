@@ -57,25 +57,15 @@ def optimize_slitting(steel_density, mother_coil_widths, coil_weight, min_waste,
 
 def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, MIN_WASTE, THICKNESS):
     output_text = "===== STEEL COIL SLITTING OPTIMIZATION RESULTS =====\n\n"
-    
-    # Convert weights to lengths
+     
+    # Convert weights to lengths (for reference only)
     for item in data:
-        # Calculate thickness in meters
         thickness = THICKNESS/1000
-
-        # Calculate area in m²
         width_m = item["width"] / 1000
         area = item["weight"] / (STEEL_DENSITY * thickness)
-
-        # Calculate length in meters
         length_m = area / width_m
-
-        # Store length in meters
         item["length_m"] = length_m
-
-        # Calculate length per coil in meters
-        coil_area = COIL_WEIGHT / (STEEL_DENSITY * thickness)
-        item["length_per_coil_m"] = coil_area / width_m
+        item["length_per_coil_m"] = (COIL_WEIGHT / (STEEL_DENSITY * thickness)) / width_m
 
         output_text += f"Khổ: {item['width']}mm, Trọng Lượng: {item['weight']}kg, Chiều Dài: {item['length_m']:.2f}m\n"
 
@@ -84,14 +74,13 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
     for item in data:
         if item["width"] in unique_data:
             unique_data[item["width"]]["weight"] += item["weight"]
-            unique_data[item["width"]]["length_m"] += item["length_m"]
         else:
             unique_data[item["width"]] = item.copy()
-
+            
     data = list(unique_data.values())
-
+   
     # Sort by width for easier combination planning
-    data.sort(key=lambda x: x["width"])
+    data.sort(key=lambda x: (-x["weight"], -x["width"]))
 
     # Calculate weight of a strip from a mother coil
     def calculate_strip_weight(mother_coil_width, strip_width, mother_coil_weight):
@@ -142,6 +131,9 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
         return best_combinations
 
     # Function to find the best combination from all mother coil options
+
+
+    
     def find_best_combination(data):
         all_combinations = []
 
@@ -154,12 +146,11 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
 
         # Sort by waste percentage (lower is better)
         all_combinations.sort(key=lambda x: x["waste_percent"])
-
+    
         return all_combinations[:5]  # Return top 5 best combinations
-
-    # Execute the mixed slitting plan
+    
     def execute_mixed_slitting_plan():
-        remaining_lengths = {item["width"]: item["length_m"] for item in data}
+        remaining_weights = {item["width"]: item["weight"] for item in data}
         total_input_weight = 0
         total_waste_weight = 0
         coil_count = 0
@@ -168,18 +159,18 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
         plan_text = "\n\n### KẾ HOẠCH XẢ BĂNG PHỐI HỢP NHIỀU LOẠI CUỘN MẸ ###\n"
         plan_text += "Tổng lượng cần:\n"
         for item in data:
-            plan_text += f"Khổ: {item['width']}mm, yêu cầu chiều dài: {item['length_m']:.2f}m\n"
+            plan_text += f"Khổ: {item['width']}mm, yêu cầu trọng lượng: {item['weight']:.2f}kg\n"
 
-        while any(length > 0 for length in remaining_lengths.values()):
-            # Get valid items (those with remaining length)
-            valid_items = [item.copy() for item in data if remaining_lengths[item["width"]] > 0]
+        while any(weight > 0 for weight in remaining_weights.values()):
+            # Get valid items (those with remaining weight)
+            valid_items = [item.copy() for item in data if remaining_weights[item["width"]] > 0]
 
             if not valid_items:
                 break
 
-            # Update the remaining lengths for valid items
+            # Update the remaining weights for valid items
             for item in valid_items:
-                item["length_m"] = remaining_lengths[item["width"]]
+                item["weight"] = remaining_weights[item["width"]]
 
             # Find best combinations across all mother coil widths
             best_combinations = find_best_combination(valid_items)
@@ -223,27 +214,20 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
             plan_text += f"Tổng số cuộn cho PAXB: {best['coils']}\n"
 
             # Calculate input and waste weight
-            thickness_m = THICKNESS/1000
-
             batch_input_weight = COIL_WEIGHT * best["coils"]
             batch_waste_weight = (best["waste"] / mother_coil_width) * batch_input_weight
 
             total_input_weight += batch_input_weight
             total_waste_weight += batch_waste_weight
 
-            # Update remaining lengths and calculate used weight
+            # Update remaining weights needed
             for width, count in best["combination"].items():
                 if count > 0:
-                    item = next(item for item in data if item["width"] == width)
-                    length_used = count * item["length_per_coil_m"] * best["coils"]
+                    weight_used = calculate_strip_weight(mother_coil_width, width, COIL_WEIGHT) * count * best["coils"]
+                    remaining_weights[width] -= weight_used
+                    remaining_weights[width] = max(0, remaining_weights[width])
+                    plan_text += f"Khổ {width}mm: Đã dùng {weight_used:.2f}kg, Còn thiếu: {remaining_weights[width]:.2f}kg\n"
 
-                    # Calculate weight used for this width
-                    strip_weight_per_coil = calculate_strip_weight(mother_coil_width, width, COIL_WEIGHT)
-                    weight_used = strip_weight_per_coil * count * best["coils"]
-
-                    remaining_lengths[width] -= length_used
-                    remaining_lengths[width] = max(0, remaining_lengths[width])
-                    plan_text += f"Khổ {width}mm: Đã dùng {weight_used:.2f}kg, Còn lại: {remaining_lengths[width]:.2f}m\n"
 
         # Summary
         plan_text += "\n### TỔNG KẾT PHƯƠNG ÁN PHỐI HỢP NHIỀU LOẠI CUỘN MẸ ###\n"
@@ -408,7 +392,7 @@ def process_optimization(data, STEEL_DENSITY, MOTHER_COIL_OPTIONS, COIL_WEIGHT, 
 def create_example_csv():
     df = pd.DataFrame({
         'width': [150, 210, 220, 662, 662, 376],
-        'weight': [50868, 127924, 69633, 184379, 184379, 117119]
+        'weight': [50000, 120000, 70000, 185000, 150000, 120000]
     })
     df.to_csv('example_strip_data.csv', index=False)
     return "example_strip_data.csv"
@@ -417,45 +401,46 @@ def create_example_csv():
 def create_strip_data_input():
     example_df = pd.DataFrame({
         'width': [150, 210, 220, 662, 662, 376],
-        'weight': [50868, 127924, 69633, 184379, 184379, 117119]
+        'weight': [50000, 120000, 70000, 185000, 150000, 120000]
     })
     return example_df
 
 # Create the Gradio interface
-with gr.Blocks(title="Steel Coil Slitting Optimization Tool") as demo:
-    gr.Markdown("# Steel Coil Slitting Optimization Tool")
-    gr.Markdown("This tool helps optimize the slitting process for steel coils, minimizing waste.")
+with gr.Blocks(title="Chương Trình Tính Phương Án Xả Băng") as demo:
+    gr.Markdown("#Công tụ tính Phương Án Xả Băng")
+    gr.Markdown("Chương trình tính Phương Án Xả Băng do Nguyễn Ngọc Đăng Khoa - P.GĐ Gia Công Thép SMC viết")
     
-    with gr.Tab("Parameters"):
+    with gr.Tab("Tham Số"):
         with gr.Row():
             with gr.Column():
-                steel_density = gr.Number(value=7.85, label="Steel Density (kg/m³)")
-                mother_coil_widths = gr.Textbox(value="1219,1250,1350", label="Mother Coil Width Options (mm, comma-separated)")
-                coil_weight = gr.Number(value=10000, label="Mother Coil Weight (kg)")
+                steel_density = gr.Number(value=7.85, label="Tỷ trọng thép(kg/m³)")
+                mother_coil_widths = gr.Textbox(value="1219, 1250", label="Khổ cuộn mẹ, thêm dấu phẩy vào giữa các size.")
+                coil_weight = gr.Number(value=10000, label="Trọng Lượng cuộn mẹ(kg)")
             with gr.Column():
-                min_waste = gr.Number(value=5, label="Minimum Waste Width (mm)")
-                thickness = gr.Number(value=2, label="Steel Thickness (mm)")
+                min_waste = gr.Number(value=5, label="Băng biên ít nhất(mm)")
+                thickness = gr.Number(value=2, label="Độ dày thép(mm)")
         
-        gr.Markdown("### Strip Requirements")
-        gr.Markdown("Enter the width (mm) and weight (kg) for each required strip")
+        gr.Markdown("### Khổ Băng yêu cầu")
+        gr.Markdown("Nhập khổ băng (mm) và trọng lượng (kg)")
+        gr.Markdown("Có thể xoá bớt dòng hoặc thêm dòng, vui lòng đừng để trống sẽ chạy ra sai hoặc không ra kết quả")
         
         strip_data = gr.Dataframe(
-            headers=["width", "weight"],
+            headers=["Khổ Băng (mm)", "Trọng Lượng(kg)"],
             datatype=["number", "number"],
             value=create_strip_data_input,
-            label="Strip Requirements"
+            label="Khổ Thành Phẩm"
         )
         
-        example_btn = gr.Button("Load Example Data")
-        run_btn = gr.Button("Run Optimization", variant="primary")
+        example_btn = gr.Button("Dùng số Demo")
+        run_btn = gr.Button("Chạy Phương Án, Xem Kết Quả ở Tab kế bên", variant="primary")
     
-    with gr.Tab("Results"):
+    with gr.Tab("Kết Quả"):
         with gr.Row():
             with gr.Column():
-                output_text = gr.Textbox(label="Detailed Results", lines=20)
+                output_text = gr.Textbox(label="PAXB", lines=20)
             with gr.Column():
-                best_option = gr.Textbox(label="Best Option")
-                comparison_table = gr.Dataframe(label="Comparison of Options")
+                best_option = gr.Textbox(label="PA Tối Ưu")
+                comparison_table = gr.Dataframe(label="So Sánh Phương Án")
     
     # Define event handlers
     example_btn.click(fn=create_strip_data_input, outputs=strip_data)
