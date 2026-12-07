@@ -4,3 +4,8 @@ access_log.txt
 /.ipynb_checkpoints
 .ipynb_checkpoints/PAXB_v0.6-checkpoint.ipynb
 .ipynb_checkpoints/Slit_coil_PAXB-checkpoint.ipynb
+.vercel
+.venv/
+__pycache__/
+local.log
+.local.pid
