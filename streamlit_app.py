@@ -23,6 +23,13 @@ with st.sidebar:
     except Exception:
         pass
 
+if "data_version" not in st.session_state:
+    st.session_state["data_version"] = 0
+if "mother_data" not in st.session_state:
+    st.session_state["mother_data"] = core._default_mother_coil_data()
+if "strip_data" not in st.session_state:
+    st.session_state["strip_data"] = core._default_strip_data()
+
 st.markdown("Upload file .xlsx để nạp nhanh 2 bảng (sheet `Khổ băng` và `Cuộn mẹ`).")
 upload = st.file_uploader("Chọn file .xlsx", type=["xlsx"])
 
@@ -43,32 +50,30 @@ if upload is not None:
                     sll = df["sll"] if "sll" in df.columns else 0
                     mother_df = pd.DataFrame({"width": df["width"], "weight": df["weight"], "sll": sll})
         if strip_df is not None:
-            st.session_state["strip_df"] = strip_df
+            st.session_state["strip_data"] = strip_df
         if mother_df is not None:
-            st.session_state["mother_df"] = mother_df
+            st.session_state["mother_data"] = mother_df
+        st.session_state["data_version"] += 1
         st.rerun()
     except Exception as exc:
         st.error(f"Lỗi đọc file: {exc}")
 
-if "strip_df" not in st.session_state:
-    st.session_state["strip_df"] = core._default_strip_data()
-if "mother_df" not in st.session_state:
-    st.session_state["mother_df"] = core._default_mother_coil_data()
+ver = st.session_state["data_version"]
 
 col1, col2 = st.columns(2)
 with col1:
     st.subheader("Cuộn mẹ (width, weight, sll)")
     mother_edit = st.data_editor(
-        st.session_state["mother_df"],
+        st.session_state["mother_data"],
         num_rows="dynamic",
-        key="mother_ed",
+        key=f"mother_ed_{ver}",
     )
 with col2:
     st.subheader("Khổ băng yêu cầu (width, weight)")
     strip_edit = st.data_editor(
-        st.session_state["strip_df"],
+        st.session_state["strip_data"],
         num_rows="dynamic",
-        key="strip_ed",
+        key=f"strip_ed_{ver}",
     )
 
 if st.button("Chạy Phương Án", type="primary"):
